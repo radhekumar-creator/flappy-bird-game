@@ -1,0 +1,197 @@
+#include <SFML/Graphics.hpp>
+#include <vector>
+#include <cstdlib>
+#include <ctime>
+#include <string>
+#include <sstream>
+#include <iostream>
+
+const unsigned WINDOW_W = 800;
+const unsigned WINDOW_H = 600;
+const float GRAVITY = 900.f;
+const float JUMP_VELOCITY = -320.f;
+const float PIPE_WIDTH = 80.f;
+const float PIPE_SPEED = 200.f;
+const float PIPE_GAP = 190.f;
+const float PIPE_SPAWN_X = (float)WINDOW_W + 50.f;
+const float PIPE_SPAWN_INTERVAL = 1.5f;
+const float GROUND_HEIGHT = 80.f;
+
+enum class GameState { Ready, Playing, GameOver };
+
+struct PipePair {
+    sf::RectangleShape top;
+    sf::RectangleShape bottom;
+    bool passed = false;
+};
+
+bool spriteIntersectsRect(const sf::Sprite& sprite, const sf::RectangleShape& rect) {
+    sf::FloatRect spriteBounds = sprite.getGlobalBounds();
+    return spriteBounds.intersects(rect.getGlobalBounds());
+}
+
+int main() {
+    std::srand((unsigned)std::time(nullptr));
+
+    sf::RenderWindow window(sf::VideoMode(WINDOW_W, WINDOW_H), "Flappy Bird - SFML", sf::Style::Titlebar | sf::Style::Close);
+    window.setFramerateLimit(60);
+
+    // 🌈 Sky gradient
+    sf::VertexArray background(sf::Quads, 4);
+    background[0].position = sf::Vector2f(0, 0);
+    background[1].position = sf::Vector2f(WINDOW_W, 0);
+    background[2].position = sf::Vector2f(WINDOW_W, WINDOW_H);
+    background[3].position = sf::Vector2f(0, WINDOW_H);
+    background[0].color = sf::Color(126, 207, 255);
+    background[1].color = sf::Color(126, 207, 255);
+    background[2].color = sf::Color(93, 187, 255);
+    background[3].color = sf::Color(93, 187, 255);
+
+    // 🐤 Load bird image (your path)
+    sf::Texture birdTexture;
+    if (!birdTexture.loadFromFile("C:/Users/Acer/Downloads/bird-removebg-preview.jpg")) {
+        std::cout << "❌ Error: Could not load bird image!" << std::endl;
+        return -1;
+    }
+
+    sf::Sprite bird(birdTexture);
+    bird.setScale(0.15f, 0.15f); // adjust size
+    bird.setOrigin(birdTexture.getSize().x / 2.f, birdTexture.getSize().y / 2.f);
+    bird.setPosition(200.f, WINDOW_H / 2.f);
+
+    float birdVelocity = 0.f;
+
+    // 🟫 Ground
+    sf::RectangleShape ground(sf::Vector2f((float)WINDOW_W, GROUND_HEIGHT));
+    ground.setPosition(0, (float)WINDOW_H - GROUND_HEIGHT);
+    ground.setFillColor(sf::Color(90, 50, 20));
+
+    std::vector<PipePair> pipes;
+    float spawnTimer = 0.f;
+    int score = 0;
+
+    // 🅰 Font (use system font)
+    sf::Font font;
+    if (!font.loadFromFile("C:/Windows/Fonts/arial.ttf")) {
+        std::cout << "❌ Error: Could not load font!" << std::endl;
+        return -1;
+    }
+
+    sf::Text scoreText("Score: 0", font, 40);
+    scoreText.setPosition(10.f, 10.f);
+    scoreText.setStyle(sf::Text::Bold);
+
+    sf::Text centerText("", font, 28);
+    centerText.setStyle(sf::Text::Bold);
+    centerText.setPosition(WINDOW_W / 2 - 200, WINDOW_H / 2 - 40);
+
+    GameState state = GameState::Ready;
+    sf::Clock clock;
+
+    while (window.isOpen()) {
+        float dt = clock.restart().asSeconds();
+        if (dt > 0.05f) dt = 0.05f;
+
+        sf::Event event;
+        while (window.pollEvent(event)) {
+            if (event.type == sf::Event::Closed) window.close();
+
+            if (event.type == sf::Event::KeyPressed) {
+                if (event.key.code == sf::Keyboard::Escape) window.close();
+                if (event.key.code == sf::Keyboard::Space) {
+                    if (state == GameState::Ready) {
+                        state = GameState::Playing;
+                        birdVelocity = JUMP_VELOCITY;
+                    }
+                    else if (state == GameState::Playing) {
+                        birdVelocity = JUMP_VELOCITY;
+                    }
+                }
+                if (event.key.code == sf::Keyboard::R) {
+                    state = GameState::Ready;
+                    bird.setPosition(200.f, WINDOW_H / 2.f);
+                    birdVelocity = 0.f;
+                    pipes.clear();
+                    spawnTimer = 0.f;
+                    score = 0;
+                }
+            }
+        }
+
+        if (state == GameState::Playing) {
+            birdVelocity += GRAVITY * dt;
+            bird.move(0.f, birdVelocity * dt);
+
+            spawnTimer += dt;
+            if (spawnTimer >= PIPE_SPAWN_INTERVAL) {
+                spawnTimer = 0.f;
+                float centerY = 120.f + static_cast<float>(std::rand()) / RAND_MAX *
+                    (WINDOW_H - 2 * GROUND_HEIGHT - 240.f);
+                PipePair p;
+                p.top.setSize(sf::Vector2f(PIPE_WIDTH, centerY - PIPE_GAP / 2.f));
+                p.top.setPosition(PIPE_SPAWN_X, 0.f);
+                p.top.setFillColor(sf::Color(80, 200, 120));
+                float bottomTop = centerY + PIPE_GAP / 2.f;
+                p.bottom.setSize(sf::Vector2f(PIPE_WIDTH, (WINDOW_H - GROUND_HEIGHT) - bottomTop));
+                p.bottom.setPosition(PIPE_SPAWN_X, bottomTop);
+                p.bottom.setFillColor(sf::Color(80, 200, 120));
+                pipes.push_back(p);
+            }
+
+            // move pipes + check score
+            for (auto& p : pipes) {
+                p.top.move(-PIPE_SPEED * dt, 0.f);
+                p.bottom.move(-PIPE_SPEED * dt, 0.f);
+                if (!p.passed && p.top.getPosition().x + PIPE_WIDTH < bird.getPosition().x) {
+                    score++;
+                    p.passed = true;
+                }
+            }
+
+            // remove off-screen pipes
+            if (!pipes.empty() && (pipes.front().top.getPosition().x + PIPE_WIDTH) < -50.f)
+                pipes.erase(pipes.begin());
+
+            // collisions
+            for (auto& p : pipes)
+                if (spriteIntersectsRect(bird, p.top) || spriteIntersectsRect(bird, p.bottom))
+                    state = GameState::GameOver;
+
+            // ground or sky hit
+            if (bird.getPosition().y + 30 > WINDOW_H - GROUND_HEIGHT) {
+                bird.setPosition(bird.getPosition().x, WINDOW_H - GROUND_HEIGHT - 30);
+                state = GameState::GameOver;
+            }
+            if (bird.getPosition().y < 0.f) {
+                bird.setPosition(bird.getPosition().x, 0.f);
+                birdVelocity = 0.f;
+            }
+        }
+
+        // 🖼 Draw all
+        window.clear();
+        window.draw(background);
+        for (auto& p : pipes) {
+            window.draw(p.top);
+            window.draw(p.bottom);
+        }
+        window.draw(ground);
+        window.draw(bird);
+
+        scoreText.setString("Score: " + std::to_string(score));
+        window.draw(scoreText);
+
+        if (state == GameState::Ready) {
+            centerText.setString("Press SPACE to Start\nSPACE to Flap");
+            window.draw(centerText);
+        }
+        else if (state == GameState::GameOver) {
+            centerText.setString("Game Over! Press R to Restart");
+            window.draw(centerText);
+        }
+
+        window.display();
+    }
+
+    return 0;
+}
